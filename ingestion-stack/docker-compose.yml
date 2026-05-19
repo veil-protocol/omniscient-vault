@@ -1,0 +1,232 @@
+# =============================================================================
+# omniscient-vault — opinionated CTI feed-ingestion + headless-broker stack
+# =============================================================================
+# 8 containers:
+#   miniflux            — RSS aggregation spine
+#   miniflux-db         — Postgres state for Miniflux
+#   rsshub              — non-RSS bridge (Twitter/Telegram/GitHub Releases/Mastodon)
+#   rsshub-redis        — Redis cache for RSSHub + universal-ingest
+#   cti-feed-api        — PIR-aware scoring + snapshot wrapper over Miniflux
+#   flaresolverr        — Cloudflare/CAPTCHA challenge solver
+#   browserless         — Headless Chromium for JS-heavy SPAs
+#   tor-proxy           — SOCKS5 + HTTP-CONNECT for .onion routing
+#   universal-ingest    — Tier-auto-escalation broker (curl -> FlareSolverr -> browserless -> Tor)
+#
+# Quick start:
+#   cp .env.example .env       # then edit secrets
+#   docker compose up -d
+#   curl http://127.0.0.1:8200/healthz   # cti-feed-api
+#   curl http://127.0.0.1:8201/healthz   # universal-ingest
+#
+# All ports bound to 127.0.0.1 by default; expose via reverse proxy if needed.
+# =============================================================================
+version: "3.8"
+
+networks:
+  cti:
+    driver: bridge
+
+volumes:
+  miniflux-db:
+  rsshub-redis:
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # Miniflux — primary RSS aggregator (subscribes to OPML import)
+  # ---------------------------------------------------------------------------
+  miniflux:
+    image: miniflux/miniflux:latest
+    container_name: miniflux
+    restart: unless-stopped
+    networks: [cti]
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      miniflux-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@miniflux-db/${POSTGRES_DB}?sslmode=disable
+      RUN_MIGRATIONS: "1"
+      CREATE_ADMIN: "1"
+      ADMIN_USERNAME: ${MFLUX_USER}
+      ADMIN_PASSWORD: ${MFLUX_PASSWORD}
+      POLLING_FREQUENCY: ${MFLUX_POLLING_FREQUENCY:-15}
+      WORKER_POOL_SIZE: ${MFLUX_WORKER_POOL:-10}
+      # Lowered from 10 to 5 — see audit recommendation (fail fast, alert sooner)
+      POLLING_PARSING_ERROR_LIMIT: ${MFLUX_ERROR_LIMIT:-5}
+      LOG_LEVEL: info
+      DISABLE_HSTS: "1"
+      MAINTENANCE_MODE: "0"
+      FETCH_OPENGRAPH_IMAGES: "0"
+      WEBAUTHN: "0"
+      BASE_URL: http://localhost:8080
+      TZ: ${TZ:-UTC}
+
+  miniflux-db:
+    image: postgres:16-alpine
+    container_name: miniflux-db
+    restart: unless-stopped
+    networks: [cti]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - miniflux-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER}"]
+      interval: 10s
+      start_period: 30s
+
+  # ---------------------------------------------------------------------------
+  # RSSHub — bridges non-RSS sources (Twitter, Telegram, GitHub Releases, Mastodon, etc.)
+  # https://docs.rsshub.app/
+  # ---------------------------------------------------------------------------
+  rsshub:
+    image: diygod/rsshub:latest
+    container_name: rsshub
+    restart: unless-stopped
+    networks: [cti]
+    ports:
+      - "127.0.0.1:1200:1200"
+    depends_on:
+      - rsshub-redis
+    environment:
+      NODE_ENV: production
+      CACHE_TYPE: redis
+      REDIS_URL: redis://rsshub-redis:6379/0
+      CACHE_EXPIRE: "300"
+      CACHE_CONTENT_EXPIRE: "3600"
+      LISTEN_INADDR_ANY: "1"
+      REQUEST_RETRY: "3"
+      REQUEST_TIMEOUT: "30000"
+      TZ: ${TZ:-UTC}
+
+  rsshub-redis:
+    image: redis:7-alpine
+    container_name: rsshub-redis
+    restart: unless-stopped
+    networks: [cti]
+    volumes:
+      - rsshub-redis:/data
+    command: redis-server --save 60 1 --loglevel warning
+
+  # ---------------------------------------------------------------------------
+  # cti-feed-api — PIR-aware scoring wrapper over Miniflux
+  # See methodology/SCORING-METHODOLOGY.md for keyword customization.
+  # ---------------------------------------------------------------------------
+  cti-feed-api:
+    build:
+      context: ./cti-feed-api
+      dockerfile: Dockerfile
+    container_name: cti-feed-api
+    restart: unless-stopped
+    networks: [cti]
+    ports:
+      - "127.0.0.1:8200:8200"
+    depends_on:
+      - miniflux
+      - universal-ingest
+    environment:
+      MINIFLUX_URL: http://miniflux:8080
+      MINIFLUX_API_KEY: ${MFLUX_API_KEY}
+      UNIVERSAL_INGEST_URL: http://universal-ingest:8201
+      OUTPUT_DIR: /data
+      SNAPSHOT_DIR: /data/snapshots
+      # Sector preset selects FS / health / defense / tech / mfg keyword tier-A list
+      # See cti-feed-api/app.py — SECTOR_PRESETS
+      SECTOR_PRESET: ${SECTOR_PRESET:-financial}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ${DATA_DIR:-./data}:/data:rw
+
+  # ---------------------------------------------------------------------------
+  # FlareSolverr — Cloudflare/CAPTCHA challenge solver
+  # https://github.com/FlareSolverr/FlareSolverr
+  # ---------------------------------------------------------------------------
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    restart: unless-stopped
+    networks: [cti]
+    ports:
+      - "127.0.0.1:8191:8191"
+    environment:
+      LOG_LEVEL: info
+      LOG_HTML: "false"
+      CAPTCHA_SOLVER: none
+      BROWSER_TIMEOUT: "60000"
+      TZ: ${TZ:-UTC}
+
+  # ---------------------------------------------------------------------------
+  # Browserless — headless Chromium for JS-heavy SPAs
+  # https://www.browserless.io/docs
+  # ---------------------------------------------------------------------------
+  browserless:
+    image: ghcr.io/browserless/chromium:latest
+    container_name: browserless
+    restart: unless-stopped
+    networks: [cti]
+    ports:
+      - "127.0.0.1:3030:3000"
+    environment:
+      CONCURRENT: "10"
+      MAX_QUEUE_LENGTH: "20"
+      CONNECTION_TIMEOUT: "300000"
+      TIMEOUT: "60000"
+      TOKEN: ${BROWSERLESS_TOKEN}
+      ALLOW_FILE_PROTOCOL: "false"
+      TZ: ${TZ:-UTC}
+    shm_size: "2gb"
+
+  # ---------------------------------------------------------------------------
+  # Tor proxy — SOCKS5 / HTTP-CONNECT for .onion routing
+  # NOTE: dperson/torproxy ships an older Tor binary; consider building a small
+  # image from alpine:3.20 + apk add tor for a current Tor 0.4.8+ binary.
+  # See README.md "Tor binary upgrade" section.
+  # ---------------------------------------------------------------------------
+  tor-proxy:
+    image: dperson/torproxy:latest
+    container_name: tor-proxy
+    restart: unless-stopped
+    networks: [cti]
+    ports:
+      - "127.0.0.1:9050:9050"
+      - "127.0.0.1:8118:8118"
+    environment:
+      LOCATION: ${TOR_EXIT_LOCATION:-us}
+      EXIT_NODE: ${TOR_EXIT_NODE:-{us}}
+      TZ: ${TZ:-UTC}
+
+  # ---------------------------------------------------------------------------
+  # universal-ingest — auto-tier-escalation broker
+  # Single endpoint for any URL: curl -> FlareSolverr -> browserless -> Tor
+  # Exposes /rss-bridge for Miniflux to consume WAF-blocked feeds.
+  # ---------------------------------------------------------------------------
+  universal-ingest:
+    build:
+      context: ./universal-ingest
+      dockerfile: Dockerfile
+    container_name: universal-ingest
+    restart: unless-stopped
+    networks: [cti]
+    ports:
+      - "127.0.0.1:8201:8201"
+    depends_on:
+      - flaresolverr
+      - browserless
+      - tor-proxy
+      - rsshub-redis
+    environment:
+      FLARESOLVERR_URL: http://flaresolverr:8191/v1
+      BROWSERLESS_URL: http://browserless:3000
+      BROWSERLESS_TOKEN: ${BROWSERLESS_TOKEN}
+      TOR_SOCKS_URL: socks5://tor-proxy:9050
+      REDIS_URL: redis://rsshub-redis:6379/1
+      DEFAULT_USER_AGENT: ${DEFAULT_USER_AGENT:-Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36}
+      RATE_LIMIT_PER_HOST_SECONDS: ${RATE_LIMIT_PER_HOST_SECONDS:-30}
+      CACHE_TTL_SECONDS: ${INGEST_CACHE_TTL:-600}
+      MAX_CONCURRENT: ${INGEST_MAX_CONCURRENT:-5}
+      TZ: ${TZ:-UTC}

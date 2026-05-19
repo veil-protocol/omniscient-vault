@@ -1,0 +1,40 @@
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Backups
+*.bak
+*.backup
+*.swp
+*~
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Data dirs (operator-local snapshots)
+data/
+snapshots/
+recovered/
+onion-snapshots/
+
+# Vault / index caches
+.usf/
+*.sqlite
+*.sqlite3
+chromadb/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Docker
+.docker/
+docker-compose.override.yml

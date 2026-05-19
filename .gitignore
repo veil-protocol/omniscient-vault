@@ -1,0 +1,31 @@
+.DS_Store
+*.swp
+*.swo
+*~
+.env
+*.env.bak
+__pycache__/
+*.pyc
+.venv/
+venv/
+node_modules/
+
+# Vault local state
+vault-template/.obsidian/workspace*.json
+vault-template/.obsidian/cache/
+
+# Operational data (should never be committed)
+ingestion-stack/data/
+ingestion-stack/snapshots/
+**/recovered/
+**/snapshots/
+*.opml.bak
+
+# Editor cruft
+.idea/
+.vscode/
+
+# AI CLI tempfiles
+.claude/
+.aider*
+.cursor/
