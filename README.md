@@ -15,11 +15,27 @@ Built for red team operators, CTI analysts, SOC L3s, and security researchers wh
 | **Feeds** | uses [`veil-protocol/omniscient-cti`](https://github.com/veil-protocol/omniscient-cti) | 359 curated RSS/Atom feeds across 29 categories — OPML imported into Miniflux |
 | **Ingestion stack** | `ingestion-stack/` | Docker-compose: Miniflux + FlareSolverr + browserless + Tor + Redis + Postgres + `cti-feed-api` (scoring) + `universal-ingest` (WAF/Tor broker) |
 | **Methodology** | `methodology/` | BLUF dossier spec (28 sections) · PIR weighting · THREATCON computation · KAC/ACH/I&W matrix · scoring formula · cycle workflow · frontmatter v1.1 schema |
-| **Vault template** | `vault-template/` | Empty Obsidian vault scaffold with Dataview-driven cockpit, 9 artifact templates, per-folder READMEs |
+| **Vault template** | `vault-template/` | Empty Obsidian vault scaffold with Dataview-driven cockpit, 9 artifact templates, per-folder READMEs, and 7 in-vault operator guides under `vault-template/_docs/` |
 | **Examples** | `examples/` | One fully synthetic worked cycle (`2099-12-31`) showing artifact shapes + 5 copy-pastable Dataview snippets |
 | **Operator runbook** | `docs/AI-CLI-AGNOSTIC-RUNBOOK.md` | Agent-prompt templates for Claude Code / Codex / Aider / Cursor / Cline / any AI CLI |
 | **Getting started** | `docs/GETTING-STARTED.md` | 10-minute setup → first cycle |
 | **Architecture** | `docs/ARCHITECTURE.md` | System design, data flow, extension points |
+
+---
+
+## Vault Usage Documentation
+
+Seven in-vault operator guides live under `vault-template/_docs/`. Open them inside Obsidian after `File → Open Vault`.
+
+| Doc | Purpose |
+|---|---|
+| [`OBSIDIAN-PLUGIN-GUIDE.md`](vault-template/_docs/OBSIDIAN-PLUGIN-GUIDE.md) | Every essential / recommended / optional plugin with install steps, required settings, and gotchas |
+| [`VAULT-STRUCTURE-RATIONALE.md`](vault-template/_docs/VAULT-STRUCTURE-RATIONALE.md) | Why six work-stream folders, prefix conventions, naming rules, anti-patterns, and a folder-hierarchy diagram |
+| [`LINKING-CONVENTIONS.md`](vault-template/_docs/LINKING-CONVENTIONS.md) | Wikilinks, aliases, embedded notes, block refs, MOCs, graph view, tags-vs-links, and the cycle→library link mesh |
+| [`DATAVIEW-COOKBOOK.md`](vault-template/_docs/DATAVIEW-COOKBOOK.md) | 20+ copy-pastable query patterns powering the cockpit + trackers, plus performance and debugging guidance |
+| [`TEMPLATER-COOKBOOK.md`](vault-template/_docs/TEMPLATER-COOKBOOK.md) | Dynamic templates, user scripts, folder-template config, frontmatter automation, and canonical workflow templates |
+| [`DAILY-DRIVER-WORKFLOW.md`](vault-template/_docs/DAILY-DRIVER-WORKFLOW.md) | Hotkeys, Quick Switcher, command palette, workspaces, search-driven recall, and the cycle authoring step-by-step |
+| [`CUSTOMIZATION-GUIDE.md`](vault-template/_docs/CUSTOMIZATION-GUIDE.md) | Themes, CSS snippets, sync options (Obsidian Sync / Syncthing / git), backup strategy, and performance tuning |
 
 ---
 
